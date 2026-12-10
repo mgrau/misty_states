@@ -47,7 +47,7 @@ describe('base64 payload', () => {
 })
 
 describe('SVG metadata', () => {
-  const svg = render(CIRCUIT).svg
+  const svg = render(CIRCUIT, { embedAlt: false }).svg  // as the editor draws it
 
   it('attaches the source and reads it back verbatim', () => {
     expect(readSvgMeta(embedSvgMeta(svg, { source: CIRCUIT }))?.source).toBe(CIRCUIT)

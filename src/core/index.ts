@@ -14,6 +14,8 @@ import { checkCircuit, checkState, type Check } from './check'
 import type { QubitSpot } from './circuit/edit'
 export type { QubitSpot } from './circuit/edit'
 import { conceal, concealState, hasAnswer } from './conceal'
+import { describeCircuit, describeState, embedDescription, type Description } from './describe'
+export type { Description } from './describe'
 import {
   bandHeight, buildTermTimeline, buildTimeline,
   steps as animationSteps, termRun, termSteps, type Step as AnimationStep,
@@ -163,6 +165,23 @@ export interface RenderOptions {
    * smooth gradients are better wherever the reader supports them.
    */
   bandedGradients?: boolean
+  /**
+   * The text a screen reader speaks for the drawing, in place of the one
+   * worked out from it. Used as given, whatever its length.
+   */
+  alt?: string
+  /**
+   * The most characters the worked-out description may run to before it is
+   * shortened, with the whole of it kept in `description`. 240 unless given,
+   * which is where accessibility checkers start to flag alt text.
+   */
+  altLength?: number
+  /**
+   * Write the description into the SVG as `role="img"`, a `<title>` and,
+   * when it was shortened, a `<desc>`, so it goes wherever the file goes. On
+   * unless turned off — an editor drawing inline may not want the tooltip.
+   */
+  embedAlt?: boolean
 }
 
 export interface RenderResult {
@@ -170,6 +189,14 @@ export interface RenderResult {
   kind: 'state' | 'circuit'
   width: number
   height: number
+  /**
+   * What the drawing shows, in words, within `altLength`: `alt` when one was
+   * given, and otherwise worked out from the drawing — after the answer is
+   * hidden, so a question's alt text does not give it away.
+   */
+  alt: string
+  /** The whole description, when `alt` had to be shortened to fit. */
+  description?: string
   /** Absent when the diagram claims nothing this could settle. */
   check?: Check
   /** True when the source marks something with `answer`, so it can be shown. */
@@ -402,20 +429,25 @@ export function render(source: string, opts: RenderOptions = {}): RenderResult {
   // Rename this drawing's ids, then optionally band its gradients for Preview.
   // Banding is for still figures only: a moving drawing keeps its gradients so
   // the CSS animation is unaffected, and it is never a PDF anyway.
-  const finish = (svg: string): string => {
+  const finish = (svg: string, said: Description): string => {
     const prefix = opts.idPrefix ?? 'ms'
     const named = renamed(svg, prefix)
     // The prefix is handed on: banding invents clip paths of its own, and it
     // runs after the renaming that would otherwise have namespaced them.
-    return opts.bandedGradients ? bandGradients(named, undefined, prefix) : named
+    const banded = opts.bandedGradients ? bandGradients(named, undefined, prefix) : named
+    return opts.embedAlt === false ? banded : embedDescription(banded, said)
   }
+  const describeOpts = { shapeOrder, maxLength: opts.altLength }
+  const given = (d: Description): Description => (opts.alt !== undefined ? { alt: opts.alt } : d)
 
   const build = (kind: 'state' | 'circuit') => {
     if (kind === 'state') {
       // A state document is the whole source, so every qubit in it is at the
       // offset it says it is.
       const doc = parseState(source, 0)
+      const shownState = opts.answers ? doc : concealState(doc)
       return {
+        said: given(describeState(shownState, describeOpts)),
         doc: undefined,
         layers: undefined,
         // The widest row: a state narrower than another describes the wires it
@@ -426,7 +458,7 @@ export function render(source: string, opts: RenderOptions = {}): RenderResult {
         // Checked before concealing: the claim is the answer the source holds,
         // whether or not the drawing is showing it.
         check: wantCheck ? checkState(doc) : undefined,
-        layout: layoutState(opts.answers ? doc : concealState(doc), {
+        layout: layoutState(shownState, {
         metrics,
         shapeOrder,
         dial: opts.dial,
@@ -454,6 +486,7 @@ export function render(source: string, opts: RenderOptions = {}): RenderResult {
         : concealed
     return {
       doc,
+      said: given(describeCircuit(shown, describeOpts)),
       // The injected step is not one of the circuit's own layers.
       layers: doc.layers.length - (opts.step === null || opts.step === undefined ? 0 : 1),
       qubits: doc.qubits,
@@ -498,7 +531,8 @@ export function render(source: string, opts: RenderOptions = {}): RenderResult {
       throw err
     }
   }
-  const { doc, layout, check, answered, layers, qubits, dirac } = built
+  const { doc, layout, check, answered, layers, qubits, dirac, said } = built
+  const words = { alt: said.alt, description: said.long }
   const geometry = 'geometry' in layout ? layout.geometry : undefined
 
   /**
@@ -533,8 +567,10 @@ export function render(source: string, opts: RenderOptions = {}): RenderResult {
             scale: opts.scale,
             background: opts.background,
           }),
+          said,
         ),
         kind,
+        ...words,
         width: run.box.w + theme.bleed.left + theme.bleed.right,
         height: run.box.h + theme.bleed.top + theme.bleed.bottom,
         check: check?.checked ? check : undefined,
@@ -553,8 +589,11 @@ export function render(source: string, opts: RenderOptions = {}): RenderResult {
           background: opts.background,
         })
     return {
-      svg: renamed(svg, opts.idPrefix ?? 'ms'),
+      svg: opts.embedAlt === false
+        ? renamed(svg, opts.idPrefix ?? 'ms')
+        : embedDescription(renamed(svg, opts.idPrefix ?? 'ms'), said),
       kind,
+      ...words,
       width: run.box.w + theme.bleed.left + theme.bleed.right,
       height: run.box.h + theme.bleed.top + theme.bleed.bottom,
       check: check?.checked ? check : undefined,
@@ -575,8 +614,9 @@ export function render(source: string, opts: RenderOptions = {}): RenderResult {
   })
 
   return {
-    svg: finish(svg),
+    svg: finish(svg, said),
     kind,
+    ...words,
     width: layout.box.w + theme.bleed.left + theme.bleed.right,
     height: layout.box.h + theme.bleed.top + theme.bleed.bottom,
     // Nothing checkable is the common case; saying nothing beats saying "0 of 0".

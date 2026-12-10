@@ -542,6 +542,39 @@ Options: `theme`, `dark`, `accent`, `scale`, `background`, `shapeOrder`, `step`,
 gates and frames, in place of the theme's blue. Parse errors
 throw with the column-level message the editor shows.
 
+### Alt text
+
+Every render describes itself in words, for a screen reader:
+
+```js
+const r = MistyStates.render('in 00\nH 1\nCNOT 1 -> 2\nout ??')
+r.alt
+// 'A circuit on two qubits, left to right circle and square. Input: white
+//  circle white square. H on the circle. CNOT from the circle to the square.
+//  Output: unknown circle unknown square.'
+r.description   // undefined: the alt is already the whole description
+```
+
+The description says what the figure shows: each qubit as its colour and shape,
+each gate by name and the wires it acts on, in order. How it is drawn (fills,
+frames' colours, themes, fading) is left out. It is read off the drawing after
+`answer` has hidden what it hides, so a question's alt text never gives its
+answer away.
+
+`alt` stays within `altLength` characters (240 unless given, where
+accessibility checkers start to flag alt text). A circuit too big to fit gets
+a summary there instead, with the step-by-step version in `description`, for a
+long description beside the figure.
+
+The SVG carries it too, as `role="img"`, a `<title>` and, when shortened, a
+`<desc>`, so a file keeps its description wherever it is copied.
+
+| Option | |
+| --- | --- |
+| `alt: '…'` | Use this text instead, as given. |
+| `altLength: 120` | A different budget. |
+| `embedAlt: false` | Leave the SVG without `role`, `<title>` and `<desc>`. The editor does this, since it keeps the diagram's name in the `<title>`. |
+
 ### Kernel
 
 ```ts

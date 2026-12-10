@@ -369,6 +369,10 @@
     dial: phaseDial,
     animateInside,
     answers,
+    // The drawing on screen carries the diagram's name as its title, which is
+    // what a saved file is found by; render()'s description would take that
+    // place, and hang a tooltip over the whole canvas while editing.
+    embedAlt: false,
     metrics: {
       qubit: qubitSize,
       separator,
